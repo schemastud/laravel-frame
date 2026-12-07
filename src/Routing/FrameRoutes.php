@@ -73,6 +73,37 @@ final class FrameRoutes
         self::atRoot((string) config('frame.route_prefix'), 'frame.');
     }
 
+    /**
+     * Mount one resource socket at a host-chosen prefix, every route stamped with the host's `$defaults`.
+     *
+     * Frame stays realm-blind: a realm reaches this socket only as an opaque route default, and the caller
+     * (beam-ux's realm macro, or a host by hand) picks the middleware that is its door. A read-only socket
+     * registers the GET set alone — manifest, index, show, the schemas and summary — so no write verb
+     * exists to reach. `filters: false` omits the filter sub-routes, for a socket whose filter metadata is
+     * not yet bounded to what its reader may see.
+     *
+     * @param  array<string, mixed>  $defaults  Host-owned route context, such as `['realm' => 'site']`.
+     * @param  list<string>|null  $middleware  Null takes `frame.middleware`.
+     */
+    public static function socket(
+        string $prefix,
+        string $names,
+        array $defaults = [],
+        ?array $middleware = null,
+        bool $readOnly = false,
+        bool $filters = true,
+    ): void {
+        if (trim($prefix, '/') === '') {
+            throw new LogicException('Frame socket prefix must not be empty.');
+        }
+        Route::middleware($middleware ?? (array) config('frame.middleware', ['web']))->prefix(trim($prefix, '/'))->group(
+            function () use ($names, $defaults, $readOnly, $filters): void {
+                self::route(['GET', 'HEAD'], 'manifest', [FrameManifestController::class, '__invoke'], $names.'manifest', $defaults);
+                self::resources($names, $defaults, $readOnly, $filters);
+            },
+        );
+    }
+
     private static function atRoot(string $root, string $names): void
     {
         if (trim($root, '/') === '') {
@@ -83,20 +114,31 @@ final class FrameRoutes
             if (! config('frame.register_resource_routes', true)) {
                 return;
             }
-            foreach ([
-                ['GET', 'resources/{resource}', 'index', 'resources.index'],
-                ['GET', 'resources/{resource}/schema', 'schema', 'resources.schema'],
-                ['GET', 'resources/{resource}/actions/{action}/schema', 'actionSchema', 'resources.actions.schema'],
-                ['GET', 'resources/{resource}/records/{id}', 'show', 'resources.show'],
-                ['POST', 'resources/{resource}', 'store', 'resources.store'],
-                ['PUT', 'resources/{resource}/records/{id}', 'update', 'resources.update'],
-                ['DELETE', 'resources/{resource}/records/{id}', 'destroy', 'resources.destroy'],
-            ] as [$method, $uri, $action, $name]) {
-                self::route($method === 'GET' ? ['GET', 'HEAD'] : [$method], $uri, [FrameResourceController::class, $action], $names.$name);
-            }
-            ResourceRoutes::filters(names: $names.'resources');
-            ResourceRoutes::summary(names: $names.'resources');
+            self::resources($names, [], readOnly: false, filters: true);
         });
+    }
+
+    /** @param  array<string, mixed>  $defaults */
+    private static function resources(string $names, array $defaults, bool $readOnly, bool $filters): void
+    {
+        $verbs = [
+            ['GET', 'resources/{resource}', 'index', 'resources.index'],
+            ['GET', 'resources/{resource}/schema', 'schema', 'resources.schema'],
+            ['GET', 'resources/{resource}/actions/{action}/schema', 'actionSchema', 'resources.actions.schema'],
+            ['GET', 'resources/{resource}/records/{id}', 'show', 'resources.show'],
+        ];
+        if (! $readOnly) {
+            $verbs[] = ['POST', 'resources/{resource}', 'store', 'resources.store'];
+            $verbs[] = ['PUT', 'resources/{resource}/records/{id}', 'update', 'resources.update'];
+            $verbs[] = ['DELETE', 'resources/{resource}/records/{id}', 'destroy', 'resources.destroy'];
+        }
+        foreach ($verbs as [$method, $uri, $action, $name]) {
+            self::route($method === 'GET' ? ['GET', 'HEAD'] : [$method], $uri, [FrameResourceController::class, $action], $names.$name, $defaults);
+        }
+        if ($filters) {
+            ResourceRoutes::filters(names: $names.'resources', defaults: $defaults);
+        }
+        ResourceRoutes::summary(names: $names.'resources', defaults: $defaults);
     }
 
     /** @internal Idempotence uses actual routes, including a cached collection, never process-local state. */

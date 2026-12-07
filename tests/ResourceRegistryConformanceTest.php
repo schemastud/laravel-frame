@@ -97,7 +97,44 @@ class ResourceRegistryConformanceTest extends TestCase
         $this->assertFalse($registry->has(''));
     }
 
-    private function definition(string $key): ResourceDefinition
+    /**
+     * herd-frame-convergence 17 Q1: the port's enumeration is the ADDRESSABLE set. A typed resource that
+     * declared no nav label is as present in `has`/`find`/`all` as a labelled one; presentation is a
+     * predicate the caller asks, never a filter the port applies.
+     */
+    public function test_all_is_the_addressable_set_labelled_or_not(): void
+    {
+        $registry = (new InMemoryResourceRegistry)
+            ->register($this->definition('presented'))
+            ->register($this->definition('addressable', label: ''));
+
+        $this->assertTrue($registry->has('addressable'));
+        $this->assertInstanceOf(ResourceDefinition::class, $registry->find('addressable'));
+        $this->assertSame(
+            ['presented', 'addressable'],
+            array_map(fn (ResourceDefinition $d) => $d->key, $registry->all()),
+        );
+
+        // The miss is still a miss: addressable widens nothing for a key no producer declared.
+        $this->assertFalse($registry->has('unknown'));
+        $this->assertNull($registry->find('unknown'));
+    }
+
+    /**
+     * Q2: `isPresented()` reads the DECLARED label. `resolvedLabel()` headlines the key for an unlabelled
+     * resource, so a predicate built on it would call every resource presented.
+     */
+    public function test_is_presented_reads_the_declared_label_not_the_resolved_one(): void
+    {
+        $unlabelled = $this->definition('scaffold-packs', label: '');
+
+        $this->assertTrue($this->definition('sample')->isPresented());
+        $this->assertFalse($unlabelled->isPresented());
+        $this->assertSame('Scaffold Packs', $unlabelled->resolvedLabel(), 'The display fallback stays.');
+        $this->assertTrue($unlabelled->withOverrides(label: 'Packs')->isPresented());
+    }
+
+    private function definition(string $key, string $label = 'Samples'): ResourceDefinition
     {
         return new ResourceDefinition(
             key: $key,
@@ -109,7 +146,7 @@ class ResourceRegistryConformanceTest extends TestCase
             policy: null,
             form: \Schemastud\Frame\Registry\FormMode::Enriched,
             nav: new NavMetadata(
-                label: 'Samples',
+                label: $label,
                 group: 'Testing',
                 section: 'lab',
                 navOrder: 3,

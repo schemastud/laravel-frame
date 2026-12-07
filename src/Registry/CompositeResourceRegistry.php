@@ -201,18 +201,19 @@ class CompositeResourceRegistry implements Gated, ResourceRegistry
     }
 
     /**
-     * The served manifest: every member's own `all()`, in attachment order, with a later member's
+     * The served manifest: every member's own `all($realm)`, in attachment order, with a later member's
      * definition superseding an earlier one under the same key IN PLACE — so a host reading the
-     * manifest sees stable ordering whichever producer happens to own a given row.
+     * manifest sees stable ordering whichever producer happens to own a given row. The realm is
+     * forwarded unchanged to every member; the composite never decides one.
      *
      * @return list<ResourceDefinition>
      */
-    public function all(): array
+    public function all(?string $realm = null): array
     {
         $manifest = [];
 
         foreach ($this->producers() as $member) {
-            foreach ($member->all() as $definition) {
+            foreach ($member->all($realm) as $definition) {
                 $manifest[$definition->key] = $definition;
             }
         }

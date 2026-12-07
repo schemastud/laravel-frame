@@ -52,7 +52,7 @@ class RestOnlyProducerFixture implements Gated, ResourceRegistry
     }
 
     /** @return list<ResourceDefinition> */
-    public function all(): array
+    public function all(?string $realm = null): array
     {
         return [];
     }

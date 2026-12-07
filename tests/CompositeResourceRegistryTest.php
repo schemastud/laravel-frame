@@ -101,6 +101,114 @@ class CompositeResourceRegistryTest extends TestCase
         $this->assertTrue($port->unfiltered()->has('hidden'));
     }
 
+    /**
+     * herd-frame-convergence 17: the index unions the members' ADDRESSABLE sets and decides precedence by
+     * attach order alone. Presentation never enters routing: an unlabelled definition is addressable through
+     * the index, and an unlabelled winner on a shared key still wins over a labelled loser.
+     */
+    public function test_the_index_routes_addressable_definitions_and_presentation_never_decides_precedence(): void
+    {
+        $port = app(ResourceRegistry::class);
+
+        $first = new InMemoryResourceRegistry('first');
+        $first->register($this->definition('plans', 'Plans'));
+        $first->register($this->definition('ledger', ''));
+
+        $second = new InMemoryResourceRegistry('second');
+        $second->register($this->definition('plans', ''));
+
+        $port->attach('first', $first);
+        $port->attach('second', $second);
+
+        $this->assertTrue($port->has('ledger'));
+        $this->assertFalse($port->get('ledger')->isPresented());
+
+        // Last attached wins, labelled or not.
+        $this->assertSame('', $port->get('plans')->nav->label);
+        $this->assertFalse($port->get('plans')->isPresented());
+        $this->assertSame('Plans', $port->resolve('first')->get('plans')->nav->label);
+
+        $this->assertSame(
+            ['plans', 'ledger'],
+            array_map(fn (ResourceDefinition $d) => $d->key, $port->all()),
+        );
+    }
+
+    /**
+     * herd-frame-convergence 17 Q1b: `all()` takes the realm explicitly, and the index forwards it unchanged
+     * to every member in attach order. A realm-aware member answers per realm; a member without a realm
+     * axis ignores the argument; the bare call stays the realm-neutral set and forwards `null`.
+     */
+    public function test_the_index_forwards_the_realm_to_each_member_in_order_and_the_default_is_stable(): void
+    {
+        $calls = [];
+        $recording = function (string $member, array $byRealm) use (&$calls): InMemoryResourceRegistry {
+            return new class($member, $byRealm, $calls) extends InMemoryResourceRegistry
+            {
+                private array $recordedCalls;
+
+                /** @param  array<string, list<ResourceDefinition>>  $byRealm  realm => its definitions; '' is the neutral set */
+                public function __construct(private string $recordedAs, private array $byRealm, array &$calls)
+                {
+                    parent::__construct($recordedAs);
+                    $this->recordedCalls = &$calls;
+                }
+
+                public function all(?string $realm = null): array
+                {
+                    $this->recordedCalls[] = [$this->recordedAs, $realm];
+
+                    return $this->byRealm[$realm ?? ''] ?? [];
+                }
+            };
+        };
+
+        $port = app(ResourceRegistry::class);
+        $port->attach('first', $recording('first', [
+            '' => [$this->definition('plans', 'Plans')],
+            'tenant' => [$this->definition('plans', 'My plans')],
+        ]));
+        $port->attach('second', $recording('second', [
+            '' => [$this->definition('ledger', '')],
+            'tenant' => [],
+        ]));
+
+        $this->assertSame(['plans', 'ledger'], array_map(fn (ResourceDefinition $d) => $d->key, $port->all()));
+        $this->assertSame(['plans'], array_map(fn (ResourceDefinition $d) => $d->key, $port->all('tenant')));
+        $this->assertSame('My plans', $port->all('tenant')[0]->nav->label);
+
+        // In attach order, the realm unchanged; the default member (an InMemory) answers too, ignoring it.
+        $this->assertSame(
+            [['first', null], ['second', null], ['first', 'tenant'], ['second', 'tenant'], ['first', 'tenant'], ['second', 'tenant']],
+            $calls,
+        );
+
+        // The bare call is stable: the same neutral answer, and the same as an explicit null.
+        $this->assertSame(
+            array_map(fn (ResourceDefinition $d) => $d->nav->label, $port->all()),
+            array_map(fn (ResourceDefinition $d) => $d->nav->label, $port->all(null)),
+        );
+        $this->assertSame('Plans', $port->all()[0]->nav->label);
+    }
+
+    public function test_an_in_memory_member_ignores_the_realm(): void
+    {
+        $registry = new InMemoryResourceRegistry('plain');
+        $registry->register($this->definition('plans', 'Plans'));
+        $registry->register($this->definition('ledger', ''));
+
+        $keys = fn (array $all): array => array_map(fn (ResourceDefinition $d) => $d->key, $all);
+
+        $this->assertSame(['plans', 'ledger'], $keys($registry->all()));
+        $this->assertSame($keys($registry->all()), $keys($registry->all('tenant')));
+        $this->assertSame($registry->all(), $registry->all('no-such-realm'));
+
+        // Through the index too: the default member holds a write and answers every realm the same.
+        $port = app(ResourceRegistry::class);
+        $port->register($this->definition('posts', 'Posts'));
+        $this->assertSame($keys($port->all()), $keys($port->all('tenant')));
+    }
+
     public function test_the_imperative_write_still_lands_at_a_frame_only_host(): void
     {
         // `app(ResourceRegistry::class)->register($definition)` is the historical spelling, and it must

@@ -179,6 +179,21 @@ class ResourceDefinition extends Data
     }
 
     /**
+     * Whether a presentation surface (navigation, a dashboard, a console) shows this resource: it
+     * DECLARED a nav label (herd-frame-convergence 17 Q2).
+     *
+     * Every resource a registry's `all()` returns is addressable; this is the narrower question a
+     * surface-builder asks before it emits a leaf, a seat or a tile. It reads the DECLARED label, never
+     * {@see resolvedLabel()}: that headline fallback exists so an unlabelled resource still has a word to
+     * display where it IS reached, and reading it here would make every resource presented. Derived, so
+     * there is no wire field and nothing to switch.
+     */
+    public function isPresented(): bool
+    {
+        return $this->nav->label !== '';
+    }
+
+    /**
      * The RESOLVED create affordance emitted onto this resource's {@see ContextManifest} — the one
      * value a frame shell reads.
      *

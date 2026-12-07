@@ -36,6 +36,18 @@ use Schemastud\Frame\Registry\NavManifest;
  * private copy of this controller. The projection is now reachable from a package; the realm/nav
  * LIST it projects stays host-owned (api-surface-coherence 141/142). Bind nothing and the payload
  * is the same two keys it has always been — asserted, not assumed, in `NavManifestTest`.
+ *
+ * ## Which resources a manifest lists (herd-frame-convergence 17 Q3)
+ *
+ * {@see ResourceRegistry::all()} is the addressable set and never looks at this request. This
+ * controller reads the mount's realm and passes it in explicitly (Q1b), so a realm manifest carries
+ * that realm's own labels, actions and abilities. The two populations are decided HERE:
+ *
+ *  - a **realm-stamped** mount (a `realm` route default) lists every addressable resource the
+ *    {@see ResourceAccessGate} admits, labelled or not — the realm is what scopes reach;
+ *  - an **unscoped** mount lists only presented resources ({@see \Schemastud\Frame\Registry\ResourceDefinition::isPresented()}),
+ *    then the same gate. With no realm to scope it, widening it to every addressable resource would
+ *    turn it into a catalog of everything a user may reach.
  */
 class FrameManifestController
 {
@@ -49,8 +61,13 @@ class FrameManifestController
     ): array {
         $resources = [];
         $contexts = [];
+        $realm = NavManifest::realmFor($request);
 
-        foreach ($registry->all() as $definition) {
+        foreach ($registry->all($realm) as $definition) {
+            if ($realm === null && ! $definition->isPresented()) {
+                continue;
+            }
+
             if (! $access->allowsResource($definition)) {
                 continue;
             }
@@ -68,7 +85,7 @@ class FrameManifestController
             'resources' => $resources,
             'contexts' => $contexts,
             // Spreads to NOTHING when no contributor is bound, which is every pure-frame host.
-            ...$nav->forRealm(NavManifest::realmFor($request)),
+            ...$nav->forRealm($realm),
         ];
     }
 }

@@ -193,9 +193,12 @@ class InMemoryResourceRegistry implements CarriesDeclaration, Gated, ResourceReg
      * Built from `relativeKeys()` rather than `keys()` — keys go relative in and absolute out, and a
      * caller-facing enumeration wants the caller's spelling, not `frame.resources.plans`.
      *
+     * `$realm` is accepted and ignored: these definitions carry no realm axis, so every realm sees
+     * the same set. Reach is still the access gate's question.
+     *
      * @return list<ResourceDefinition>
      */
-    public function all(): array
+    public function all(?string $realm = null): array
     {
         $manifest = [];
 

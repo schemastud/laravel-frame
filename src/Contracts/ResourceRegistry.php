@@ -90,9 +90,28 @@ interface ResourceRegistry extends Registry
     public function find(string $key): ?ResourceDefinition;
 
     /**
-     * The served manifest: flat sibling entries, insertion order.
+     * The ADDRESSABLE typed set: every resource this registry projects, as flat sibling entries in
+     * insertion order, with or without a nav label (herd-frame-convergence 17).
+     *
+     * `$realm` is the projection, always passed EXPLICITLY by a caller that has one, never inferred
+     * (herd-frame-convergence 17 Q1b). `null` is the realm-neutral projection. A named realm narrows
+     * the set to that realm's members and applies that realm's own metadata (label, actions, ability
+     * overrides). An implementation whose definitions have no realm axis takes the argument and
+     * ignores it.
+     *
+     * It is the same set whatever request is in flight: an implementation never inspects the current
+     * route, controller or actor to decide what to return. The two narrower questions belong to the
+     * caller, each with its own seam:
+     *
+     *  - **reach**: may this actor address the resource? {@see ResourceAccessGate}, asked at the request
+     *    boundary ({@see FrameManifestController}, {@see FrameResourceController});
+     *  - **presentation**: does a navigation, dashboard or console surface show it?
+     *    {@see ResourceDefinition::isPresented()}, asked by whatever builds that surface.
+     *
+     * A caller that builds navigation from this list and skips the presentation filter emits a leaf for
+     * a resource that never declared one.
      *
      * @return list<ResourceDefinition>
      */
-    public function all(): array;
+    public function all(?string $realm = null): array;
 }
